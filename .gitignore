@@ -1,0 +1,1 @@
+.pio/, .vscode/, __pycache__/, *.db, .env, venv/
