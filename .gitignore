@@ -1,1 +1,7 @@
-.pio/, .vscode/, __pycache__/, *.db, .env, venv/
+.pio/
+.vscode/
+__pycache__/
+*.db
+.env
+venv/
+secrets.h
