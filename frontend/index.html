@@ -55,6 +55,7 @@
       try {
         const res = await fetch('/api/estado');
         const d = await res.json();
+        if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
         document.getElementById('temp').innerText = d.temperatura.toFixed(1) + ' °C';
         document.getElementById('puerta').innerText = d.presencia_puerta ? '¡Presencia!' : 'Despejada';
         document.getElementById('conteo').innerText = d.conteo_personas;
@@ -62,7 +63,9 @@
         document.getElementById('est2').innerText = d.hab2 ? 'ENCENDIDA' : 'APAGADA';
         document.getElementById('est3').innerText = d.hab3 ? 'ENCENDIDA' : 'APAGADA';
         document.getElementById('info').innerText = 'Última lectura ESP32: ' + d.ultima_actualizacion;
-      } catch (e) {}
+      } catch (e) {
+        document.getElementById('info').innerText = 'Error de conexión: ' + e.message;
+      }
     }
 
     async function cambiarLuz(hab, estado) {

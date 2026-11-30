@@ -121,8 +121,9 @@ void setup() {
   }
   Serial.print("Punto de acceso: ");
   Serial.println(HOTSPOT_SSID);
-  Serial.print("Conecta la computadora y abre: http://");
+  Serial.print("API del ESP32 (no es el panel web): http://");
   Serial.println(WiFi.softAPIP());
+  Serial.println("Panel web: inicia backend/app.py y abre http://localhost:5000");
 
   server.on("/luz", HTTP_GET, manejarControlLuz);
   server.on("/estado", HTTP_GET, manejarEstado);

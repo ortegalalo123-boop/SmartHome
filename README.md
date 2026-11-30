@@ -17,5 +17,9 @@ Sistema domótico 100% local (*Edge-First*) desacoplado de servicios en la nube:
 ## Ejecución Rápida (Backend)
 1. Abrir terminal en la carpeta raíz y entrar al backend: `cd backend`
 2. Instalar dependencias: `pip install flask requests`
-3. Iniciar servidor local: `python app.py`
-4. Abrir en el navegador: `http://localhost:5000`
+3. Antes de compilar el firmware, crear `firmware/esp32_smarthome/src/secrets.h` copiando `firmware/esp32_smarthome/src/secrets.example.h` y reemplazar `CAMBIA_ESTA_CLAVE` por una clave propia (mínimo 8 caracteres).
+4. Conectar la computadora a la red Wi-Fi `SmartHome-ESP32` que crea el ESP32.
+5. Iniciar el backend: `$env:ESP32_IP="192.168.4.1"; python app.py`
+6. Abrir en la computadora: `http://localhost:5000`
+
+`secrets.h` contiene configuración privada y está excluido de Git. No subas ese archivo; cada desarrollador debe crearlo localmente desde la plantilla.

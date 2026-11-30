@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import time
 from datetime import datetime
@@ -6,9 +7,10 @@ import requests
 
 app = Flask(__name__, static_folder="../frontend")
 
-# IP fija que nos dio el Serial Monitor del ESP32
-ESP32_IP = "172.16.57.132"
+# Sobrescribe ESP32_IP si cambia la direccion del punto de acceso.
+ESP32_IP = os.environ.get("ESP32_IP", "192.168.4.1")
 DB_PATH = "smarthome.db"
+ultimo_registro_telemetria = 0.0
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -88,6 +90,44 @@ def recibir_telemetria():
 
 @app.route("/api/estado", methods=["GET"])
 def obtener_estado():
+    global ultimo_registro_telemetria
+
+    try:
+        resp = requests.get(f"http://{ESP32_IP}/estado", timeout=3)
+        resp.raise_for_status()
+        datos = resp.json()
+    except (requests.RequestException, ValueError) as e:
+        return jsonify({"ok": False, "error": f"Error ESP32: {str(e)}"}), 502
+
+    conteo_anterior = estado_actual["conteo_personas"]
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    estado_actual["temperatura"] = datos.get("temperatura", estado_actual["temperatura"])
+    estado_actual["presencia_puerta"] = datos.get("presencia_puerta", False)
+    estado_actual["conteo_personas"] = datos.get("conteo_personas", estado_actual["conteo_personas"])
+    estado_actual["hab1"] = datos.get("hab1", estado_actual["hab1"])
+    estado_actual["hab2"] = datos.get("hab2", estado_actual["hab2"])
+    estado_actual["hab3"] = datos.get("hab3", estado_actual["hab3"])
+    estado_actual["ultima_actualizacion"] = ahora
+
+    conteo_actual = int(estado_actual["conteo_personas"])
+    guardar_telemetria = time.monotonic() - ultimo_registro_telemetria >= 5
+    if guardar_telemetria or conteo_actual > int(conteo_anterior):
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+        if guardar_telemetria:
+            c.execute(
+                "INSERT INTO telemetria (fecha, temperatura, presencia_puerta, conteo_personas) VALUES (?, ?, ?, ?)",
+                (ahora, estado_actual["temperatura"], int(estado_actual["presencia_puerta"]), conteo_actual)
+            )
+            ultimo_registro_telemetria = time.monotonic()
+        for total in range(int(conteo_anterior) + 1, conteo_actual + 1):
+            c.execute(
+                "INSERT INTO eventos_puerta (fecha, total_acumulado) VALUES (?, ?)",
+                (ahora, total)
+            )
+        conn.commit()
+        conn.close()
+
     return jsonify(estado_actual)
 
 @app.route("/api/luz", methods=["POST"])
@@ -103,13 +143,14 @@ def controlar_luz():
 
     try:
         resp = requests.get(f"http://{ESP32_IP}/luz?hab={hab}&estado={estado}", timeout=3)
+        resp.raise_for_status()
         res_json = resp.json()
         estado_actual["hab1"] = res_json.get("hab1", estado_actual["hab1"])
         estado_actual["hab2"] = res_json.get("hab2", estado_actual["hab2"])
         estado_actual["hab3"] = res_json.get("hab3", estado_actual["hab3"])
         resultado = "EXITO"
         codigo = 200
-    except Exception as e:
+    except (requests.RequestException, ValueError) as e:
         resultado = f"ERROR_ESP32: {str(e)}"
         codigo = 502
 
