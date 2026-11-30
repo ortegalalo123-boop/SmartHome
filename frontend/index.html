@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>SmartHome IoT - Panel Local</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { color: #38bdf8; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .card { background: #1e293b; padding: 1.2rem; border-radius: 10px; border: 1px solid #334155; }
+    .valor { font-size: 2rem; font-weight: bold; margin-top: 0.4rem; color: #22c55e; }
+    button { padding: 0.6rem 1rem; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; margin-right: 0.4rem; }
+    .on { background: #22c55e; color: #052e16; }
+    .off { background: #ef4444; color: #fff; }
+    .status { font-size: 0.85rem; color: #94a3b8; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>SmartHome · Control Local (Avance 1)</h1>
+  <div class="grid">
+    <div class="card">
+      <div>Temperatura</div>
+      <div class="valor" id="temp">-- °C</div>
+    </div>
+    <div class="card">
+      <div>Puerta (HC-SR04)</div>
+      <div class="valor" id="puerta">Despejada</div>
+    </div>
+    <div class="card">
+      <div>Conteo Entradas</div>
+      <div class="valor" id="conteo">0</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Iluminación Física (ESP32)</h3>
+    <p>Habitación 1 (Sala): <strong id="est1">APAGADA</strong>
+      <button class="on" onclick="cambiarLuz(1,1)">Encender</button>
+      <button class="off" onclick="cambiarLuz(1,0)">Apagar</button>
+    </p>
+    <p>Habitación 2 (Recámara): <strong id="est2">APAGADA</strong>
+      <button class="on" onclick="cambiarLuz(2,1)">Encender</button>
+      <button class="off" onclick="cambiarLuz(2,0)">Apagar</button>
+    </p>
+    <p>Habitación 3 (Cocina): <strong id="est3">APAGADA</strong>
+      <button class="on" onclick="cambiarLuz(3,1)">Encender</button>
+      <button class="off" onclick="cambiarLuz(3,0)">Apagar</button>
+    </p>
+    <button class="off" onclick="cambiarLuz(0,0)">Apagar Todas</button>
+    <div class="status" id="info">Esperando conexión...</div>
+  </div>
+
+  <script>
+    async function actualizar() {
+      try {
+        const res = await fetch('/api/estado');
+        const d = await res.json();
+        document.getElementById('temp').innerText = d.temperatura.toFixed(1) + ' °C';
+        document.getElementById('puerta').innerText = d.presencia_puerta ? '¡Presencia!' : 'Despejada';
+        document.getElementById('conteo').innerText = d.conteo_personas;
+        document.getElementById('est1').innerText = d.hab1 ? 'ENCENDIDA' : 'APAGADA';
+        document.getElementById('est2').innerText = d.hab2 ? 'ENCENDIDA' : 'APAGADA';
+        document.getElementById('est3').innerText = d.hab3 ? 'ENCENDIDA' : 'APAGADA';
+        document.getElementById('info').innerText = 'Última lectura ESP32: ' + d.ultima_actualizacion;
+      } catch (e) {}
+    }
+
+    async function cambiarLuz(hab, estado) {
+      const res = await fetch('/api/luz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hab, estado })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        actualizar();
+        document.getElementById('info').innerText = `Acción ejecutada en ${data.latencia_ms} ms`;
+      } else {
+        alert('Error: ' + data.error);
+      }
+    }
+
+    setInterval(actualizar, 2000);
+    actualizar();
+  </script>
+</body>
+</html>
