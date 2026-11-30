@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
-#include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <DHT.h>
 #include "secrets.h"
@@ -32,7 +31,6 @@ bool estadoLuces[3] = {false, false, false};
 // --- Control de Tiempos ---
 unsigned long ultimoTiempoTemp = 0;
 unsigned long ultimoTiempoPuerta = 0;
-unsigned long ultimoEnvioBackend = 0;
 
 const unsigned long INTERVALO_TEMP = 3000;
 const unsigned long COOLDOWN_PUERTA = 2000;
@@ -101,28 +99,6 @@ void manejarEstado() {
   server.send(200, "application/json", respuesta);
 }
 
-void enviarDatosBackend(bool nuevoIngreso) {
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  HTTPClient http;
-  http.begin(SERVER_URL);
-  http.addHeader("Content-Type", "application/json");
-
-  JsonDocument doc;
-  doc["temperatura"] = temperaturaActual;
-  doc["presencia_puerta"] = hayPresenciaPuerta;
-  doc["conteo_personas"] = conteoPersonas;
-  doc["nuevo_ingreso"] = nuevoIngreso;
-  doc["hab1"] = estadoLuces[0];
-  doc["hab2"] = estadoLuces[1];
-  doc["hab3"] = estadoLuces[2];
-
-  String payload;
-  serializeJson(doc, payload);
-  http.POST(payload);
-  http.end();
-}
-
 void setup() {
   Serial.begin(115200);
   dht.begin();
@@ -136,13 +112,17 @@ void setup() {
 
   for (int i = 0; i < 3; i++) aplicarEstadoLuz(i, false);
 
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Serial.print("Conectando a WiFi");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(HOTSPOT_SSID, HOTSPOT_PASSWORD)) {
+    Serial.println("Error: no se pudo iniciar el punto de acceso Wi-Fi.");
+    while (true) {
+      delay(1000);
+    }
   }
-  Serial.println("\nConectado! IP del ESP32: " + WiFi.localIP().toString());
+  Serial.print("Punto de acceso: ");
+  Serial.println(HOTSPOT_SSID);
+  Serial.print("Conecta la computadora y abre: http://");
+  Serial.println(WiFi.softAPIP());
 
   server.on("/luz", HTTP_GET, manejarControlLuz);
   server.on("/estado", HTTP_GET, manejarEstado);
@@ -161,7 +141,6 @@ void loop() {
     conteoPersonas++;
     ultimoTiempoPuerta = ahora;
     Serial.printf("Ingreso detectado (%.1f cm). Total: %d\n", dist, conteoPersonas);
-    enviarDatosBackend(true);
   } else if (!detectadoAhora && hayPresenciaPuerta) {
     hayPresenciaPuerta = false;
   }
@@ -172,10 +151,5 @@ void loop() {
     if (!isnan(t)) {
       temperaturaActual = t;
     }
-  }
-
-  if (ahora - ultimoEnvioBackend >= 5000) {
-    ultimoEnvioBackend = ahora;
-    enviarDatosBackend(false);
   }
 }
