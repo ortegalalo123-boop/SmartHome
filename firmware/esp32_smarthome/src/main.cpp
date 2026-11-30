@@ -13,9 +13,9 @@
 #define PIN_TRIG 5
 #define PIN_ECHO 18      // Recuerda usar divisor resistivo (5V -> 3.3V)
 
-#define RELAY_HAB1 25    // Sala
-#define RELAY_HAB2 26    // Recámara
-#define RELAY_HAB3 27    // Cocina
+#define RELAY_HAB1 13    // Sala
+#define RELAY_HAB2 12    // Recámara
+#define RELAY_HAB3 14    // Cocina
 
 // Cambia a true si tu módulo de relés enciende con señal LOW
 const bool RELE_ACTIVO_BAJO = false;
