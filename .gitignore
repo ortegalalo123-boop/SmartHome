@@ -3,5 +3,7 @@
 __pycache__/
 *.db
 .env
+backend/.env
+backend/*.log
 venv/
 secrets.h

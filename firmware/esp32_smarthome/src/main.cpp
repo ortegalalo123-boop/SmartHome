@@ -1,13 +1,14 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ESPmDNS.h>
 #include <ArduinoJson.h>
 #include <DHT.h>
 #include "secrets.h"
 
 // --- Pines del ESP32 ---
 #define PIN_DHT 4
-#define TIPO_DHT DHT11   // Cambia a DHT22 si tu sensor es blanco
+#define TIPO_DHT DHT11   
 
 #define PIN_TRIG 5
 #define PIN_ECHO 18      // Recuerda usar divisor resistivo (5V -> 3.3V)
@@ -27,6 +28,10 @@ float temperaturaActual = 0.0;
 int conteoPersonas = 0;
 bool hayPresenciaPuerta = false;
 bool estadoLuces[3] = {false, false, false};
+const char* MDNS_HOSTNAME = "smarthome-esp32";
+bool mdnsActivo = false;
+bool mdnsIntentado = false;
+unsigned long ultimoIntentoMdns = 0;
 
 // --- Control de Tiempos ---
 unsigned long ultimoTiempoTemp = 0;
@@ -99,6 +104,32 @@ void manejarEstado() {
   server.send(200, "application/json", respuesta);
 }
 
+void mantenerMdns() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (mdnsActivo) {
+      MDNS.end();
+      mdnsActivo = false;
+    }
+    mdnsIntentado = false;
+    return;
+  }
+
+  if (mdnsActivo || (mdnsIntentado && millis() - ultimoIntentoMdns < 5000)) return;
+
+  mdnsIntentado = true;
+  ultimoIntentoMdns = millis();
+  if (!MDNS.begin(MDNS_HOSTNAME)) {
+    Serial.println("Error al iniciar mDNS; usa la IP mostrada por Serial.");
+    return;
+  }
+
+  MDNS.addService("http", "tcp", 80);
+  mdnsActivo = true;
+  Serial.print("API del ESP32: http://");
+  Serial.print(MDNS_HOSTNAME);
+  Serial.println(".local");
+}
+
 void setup() {
   Serial.begin(115200);
   dht.begin();
@@ -112,17 +143,26 @@ void setup() {
 
   for (int i = 0; i < 3; i++) aplicarEstadoLuz(i, false);
 
-  WiFi.mode(WIFI_AP);
-  if (!WiFi.softAP(HOTSPOT_SSID, HOTSPOT_PASSWORD)) {
-    Serial.println("Error: no se pudo iniciar el punto de acceso Wi-Fi.");
-    while (true) {
-      delay(1000);
-    }
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.print("Conectando a Wi-Fi: ");
+  Serial.println(WIFI_SSID);
+
+  unsigned long inicioConexion = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - inicioConexion < 30000) {
+    delay(500);
+    Serial.print(".");
   }
-  Serial.print("Punto de acceso: ");
-  Serial.println(HOTSPOT_SSID);
-  Serial.print("API del ESP32 (no es el panel web): http://");
-  Serial.println(WiFi.softAPIP());
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("IP asignada por el router: ");
+    Serial.println(WiFi.localIP());
+    mantenerMdns();
+  } else {
+    Serial.println("No se pudo conectar al Wi-Fi. Verifica WIFI_SSID y WIFI_PASSWORD.");
+  }
+
   Serial.println("Panel web: inicia backend/app.py y abre http://localhost:5000");
 
   server.on("/luz", HTTP_GET, manejarControlLuz);
@@ -131,6 +171,7 @@ void setup() {
 }
 
 void loop() {
+  mantenerMdns();
   server.handleClient();
   unsigned long ahora = millis();
 

@@ -16,10 +16,16 @@ Sistema domótico 100% local (*Edge-First*) desacoplado de servicios en la nube:
 
 ## Ejecución Rápida (Backend)
 1. Abrir terminal en la carpeta raíz y entrar al backend: `cd backend`
-2. Instalar dependencias: `pip install flask requests`
-3. Antes de compilar el firmware, crear `firmware/esp32_smarthome/src/secrets.h` copiando `firmware/esp32_smarthome/src/secrets.example.h` y reemplazar `CAMBIA_ESTA_CLAVE` por una clave propia (mínimo 8 caracteres).
-4. Conectar la computadora a la red Wi-Fi `SmartHome-ESP32` que crea el ESP32.
-5. Iniciar el backend: `$env:ESP32_IP="192.168.4.1"; python app.py`
-6. Abrir en la computadora: `http://localhost:5000`
+2. Instalar dependencias desde `backend`: `pip install -r requirements.txt`
+3. Antes de compilar el firmware, crear `firmware/esp32_smarthome/src/secrets.h` copiando `firmware/esp32_smarthome/src/secrets.example.h`. Configurar allí el SSID y la contraseña de una red Wi-Fi de 2.4 GHz; no compartir ni subir `secrets.h`.
+4. Conectar la computadora y el ESP32 a la misma red Wi-Fi. El ESP32 se conecta como cliente usando DHCP y anuncia `smarthome-esp32.local`; ya no crea un punto de acceso propio.
+5. Compilar y cargar el firmware desde PlatformIO. En el monitor Serial a 115200 baudios, confirmar la conexión y la IP asignada por el router.
+6. Copiar `backend/.env.example` a `backend/.env` y confirmar `ESP32_HOST=smarthome-esp32.local`. Si la red no resuelve mDNS, usar en `ESP32_HOST` la IP que aparece en Serial.
+7. Para STT local, configurar `FASTER_WHISPER_MODEL_PATH` en `.env` con la carpeta de un modelo descargado y `FASTER_WHISPER_COMPUTE_TYPE=int8`.
+8. Para TTS, descargar una voz estándar en español desde PowerShell: `python -m piper_tts.download_voices es_MX-claude-high --download-dir "$env:LOCALAPPDATA\SmartHome\piper-voices"`. Configurar `PIPER_MODEL_PATH` en `.env` con la ruta completa al archivo `es_MX-claude-high.onnx`.
+9. Iniciar el backend desde `backend`: `python app.py`
+10. Abrir en la computadora: `http://localhost:5000`; cada respuesta del asistente tendrá el botón **Escuchar respuesta**.
 
-`secrets.h` contiene configuración privada y está excluido de Git. No subas ese archivo; cada desarrollador debe crearlo localmente desde la plantilla.
+La voz Piper indicada es sintética estándar, no clonada. Solo se debe clonar la voz de una persona con su consentimiento explícito.
+
+`secrets.h` y `.env` contienen configuración privada y están excluidos de Git. Cada desarrollador debe crearlos localmente desde sus plantillas. El ESP32 y la computadora deben permanecer en la misma red local para consultar sensores y controlar las luces.

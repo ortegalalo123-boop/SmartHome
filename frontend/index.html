@@ -13,10 +13,21 @@
     .on { background: #22c55e; color: #052e16; }
     .off { background: #ef4444; color: #fff; }
     .status { font-size: 0.85rem; color: #94a3b8; margin-top: 0.5rem; }
+    #chat-messages { display: grid; gap: 0.75rem; list-style: none; margin: 0 0 1rem; max-height: 320px; overflow-y: auto; padding: 0; }
+    .chat-message { border-radius: 8px; max-width: 90%; padding: 0.7rem 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .chat-user { background: #0c4a6e; justify-self: end; }
+    .chat-assistant { background: #334155; justify-self: start; }
+    .chat-error { background: #7f1d1d; }
+    .chat-form { display: grid; gap: 0.6rem; }
+    .chat-input { background: #0f172a; border: 1px solid #475569; border-radius: 6px; color: #f8fafc; font: inherit; min-height: 2.5rem; padding: 0.7rem; resize: vertical; }
+    .chat-send { background: #38bdf8; color: #082f49; justify-self: end; }
+    .voice-record { background: #f59e0b; color: #451a03; justify-self: start; }
+    .voice-play { background: #a78bfa; color: #2e1065; margin-top: 0.5rem; }
+    button:disabled { cursor: wait; opacity: 0.65; }
   </style>
 </head>
 <body>
-  <h1>SmartHome · Control Local (Avance 1)</h1>
+  <h1>SmartHome · Control Local (Avance 2)</h1>
   <div class="grid">
     <div class="card">
       <div>Temperatura</div>
@@ -50,6 +61,24 @@
     <div class="status" id="info">Esperando conexión...</div>
   </div>
 
+  <section class="card" aria-labelledby="chat-title">
+    <h3 id="chat-title">Asistente SmartHome</h3>
+    <p>Consulta los sensores o controla las luces con un mensaje.</p>
+    <p class="status">La grabación empieza solo al pulsar el botón y se envía al backend local.</p>
+    <ol id="chat-messages" aria-live="polite" aria-label="Conversación">
+      <li class="chat-message chat-assistant">Hola. Puedo consultar la temperatura y las entradas, o ayudarte a controlar las luces.</li>
+    </ol>
+    <form class="chat-form" id="chat-form">
+      <label for="chat-input">Tu mensaje</label>
+      <textarea class="chat-input" id="chat-input" name="mensaje" rows="2" maxlength="1000" required placeholder="Ejemplo: Enciende la recámara"></textarea>
+      <div>
+        <button class="voice-record" id="voice-record" type="button">Grabar comando</button>
+        <button class="chat-send" id="chat-send" type="submit">Enviar</button>
+      </div>
+    </form>
+    <div class="status" id="chat-status" role="status"></div>
+  </section>
+
   <script>
     async function actualizar() {
       try {
@@ -82,6 +111,190 @@
         alert('Error: ' + data.error);
       }
     }
+
+    function agregarMensaje(texto, tipo, detalle) {
+      const lista = document.getElementById('chat-messages');
+      const mensaje = document.createElement('li');
+      mensaje.className = `chat-message chat-${tipo}`;
+      mensaje.textContent = texto;
+      if (detalle) {
+        const nota = document.createElement('small');
+        nota.textContent = detalle;
+        mensaje.appendChild(document.createElement('br'));
+        mensaje.appendChild(nota);
+      }
+      lista.appendChild(mensaje);
+      lista.scrollTop = lista.scrollHeight;
+      return mensaje;
+    }
+
+    function agregarBotonVoz(texto, mensaje) {
+      const boton = document.createElement('button');
+      boton.className = 'voice-play';
+      boton.type = 'button';
+      boton.textContent = 'Escuchar respuesta';
+      boton.addEventListener('click', async () => {
+        const estado = document.getElementById('chat-status');
+        let audioUrl;
+        boton.disabled = true;
+        estado.textContent = 'Generando voz local...';
+        try {
+          const res = await fetch('/api/voz/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ texto })
+          });
+          if (!res.ok) {
+            let data;
+            try {
+              data = await res.json();
+            } catch {
+              throw new Error(`El servidor devolvió una respuesta inválida (HTTP ${res.status})`);
+            }
+            throw new Error(data.error || `Error HTTP ${res.status}`);
+          }
+
+          audioUrl = URL.createObjectURL(await res.blob());
+          const audio = new Audio(audioUrl);
+          audio.addEventListener('ended', () => URL.revokeObjectURL(audioUrl), { once: true });
+          await audio.play();
+          const elapsed = res.headers.get('X-TTS-Latency-Ms');
+          estado.textContent = elapsed ? `Reproduciendo respuesta · TTS: ${elapsed} ms` : 'Reproduciendo respuesta.';
+        } catch (error) {
+          if (audioUrl) URL.revokeObjectURL(audioUrl);
+          const detalle = error instanceof Error ? error.message : 'Error desconocido';
+          estado.textContent = `No se pudo reproducir la respuesta: ${detalle}`;
+        } finally {
+          boton.disabled = false;
+        }
+      });
+      mensaje.appendChild(document.createElement('br'));
+      mensaje.appendChild(boton);
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const input = document.getElementById('chat-input');
+      const boton = document.getElementById('chat-send');
+      const estado = document.getElementById('chat-status');
+      const mensaje = input.value.trim();
+      if (!mensaje) return;
+
+      agregarMensaje(mensaje, 'user');
+      input.value = '';
+      boton.disabled = true;
+      estado.textContent = 'Consultando el asistente local...';
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mensaje })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `Error HTTP ${res.status}`);
+        }
+
+        const respuesta = data.respuesta_natural || 'Solicitud procesada.';
+        const totalMs = data.latencia_ms && data.latencia_ms.total_ms;
+        const detalle = typeof totalMs === 'number' ? `Tiempo total: ${totalMs} ms` : '';
+        const respuestaMensaje = agregarMensaje(respuesta, 'assistant', detalle);
+        agregarBotonVoz(respuesta, respuestaMensaje);
+        estado.textContent = 'Respuesta recibida.';
+      } catch (error) {
+        const detalle = error instanceof Error ? error.message : 'Error desconocido';
+        agregarMensaje(`No se pudo procesar el mensaje: ${detalle}`, 'assistant chat-error');
+        estado.textContent = 'No se pudo completar la solicitud.';
+      } finally {
+        boton.disabled = false;
+        input.focus();
+      }
+    });
+
+    let activeRecorder = null;
+    let activeStream = null;
+    let voiceChunks = [];
+
+    document.getElementById('voice-record').addEventListener('click', async () => {
+      const boton = document.getElementById('voice-record');
+      const estado = document.getElementById('chat-status');
+      if (activeRecorder && activeRecorder.state === 'recording') {
+        boton.disabled = true;
+        boton.textContent = 'Procesando audio...';
+        estado.textContent = 'Enviando la grabación al backend local...';
+        activeRecorder.stop();
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        estado.textContent = 'Este navegador no permite grabar audio.';
+        return;
+      }
+
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const options = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? { mimeType: 'audio/webm;codecs=opus' }
+          : {};
+        activeRecorder = new MediaRecorder(activeStream, options);
+        voiceChunks = [];
+        const recorder = activeRecorder;
+
+        recorder.addEventListener('dataavailable', (event) => {
+          if (event.data.size > 0) voiceChunks.push(event.data);
+        });
+        recorder.addEventListener('stop', async () => {
+          activeStream.getTracks().forEach((track) => track.stop());
+          activeStream = null;
+          const audio = new Blob(voiceChunks, { type: recorder.mimeType || 'audio/webm' });
+          const form = new FormData();
+          form.append('audio', audio, 'comando.webm');
+
+          try {
+            const res = await fetch('/api/voz/stt', { method: 'POST', body: form });
+            let data;
+            try {
+              data = await res.json();
+            } catch {
+              throw new Error(`El servidor devolvió una respuesta inválida (HTTP ${res.status})`);
+            }
+            if (!res.ok || !data.ok) {
+              throw new Error(data.error || `Error HTTP ${res.status}`);
+            }
+
+            agregarMensaje(`Voz: ${data.transcripcion}`, 'user');
+            const respuesta = data.respuesta_natural || 'Solicitud procesada.';
+            const respuestaMensaje = agregarMensaje(respuesta, 'assistant');
+            agregarBotonVoz(respuesta, respuestaMensaje);
+            const sttMs = data.latencia_ms && data.latencia_ms.stt_ms;
+            const totalMs = data.latencia_ms && data.latencia_ms.total_ms;
+            estado.textContent = typeof sttMs === 'number'
+              ? `Transcripción: ${sttMs} ms · Total: ${totalMs} ms`
+              : 'Audio transcrito y procesado.';
+          } catch (error) {
+            const detalle = error instanceof Error ? error.message : 'Error desconocido';
+            agregarMensaje(`No se pudo procesar el audio: ${detalle}`, 'assistant chat-error');
+            estado.textContent = 'No se pudo completar la solicitud de voz.';
+          } finally {
+            boton.disabled = false;
+            boton.textContent = 'Grabar comando';
+            boton.focus();
+          }
+        });
+
+        recorder.start();
+        boton.textContent = 'Detener y enviar';
+        estado.textContent = 'Grabando... pulsa “Detener y enviar” al terminar de hablar.';
+      } catch (error) {
+        if (activeStream) {
+          activeStream.getTracks().forEach((track) => track.stop());
+          activeStream = null;
+        }
+        const detalle = error instanceof Error ? error.message : 'Error desconocido';
+        estado.textContent = `No se pudo acceder al micrófono: ${detalle}`;
+      }
+    });
 
     setInterval(actualizar, 2000);
     actualizar();
